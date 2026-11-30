@@ -65,7 +65,7 @@ test("adds an attributed Wikimedia photo for every added plant profile", () => {
 test("avoids known unrelated Commons search results in plant cards", () => {
   const sources = new Map(window.plantImageSources.map((source) => [source.id, source]));
   const wrongMatches = new Map([
-    ["juhi", /chawla/i],
+    ["juhi", /chawla|IMG.?8323/i],
     ["ber", /amazona|parrot|cota/i],
     ["rose", /coin|gulab singh/i],
     ["lotus", /kaloula|frog/i],
