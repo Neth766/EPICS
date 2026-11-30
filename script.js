@@ -1,5 +1,27 @@
 const imageFallback = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 600'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1' y1='0' y2='1'%3E%3Cstop stop-color='%23dfeadd'/%3E%3Cstop offset='1' stop-color='%23176b47'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='800' height='600' fill='url(%23g)'/%3E%3Cpath d='M394 434c-68-68-70-164-3-231 71 63 81 158 3 231Z' fill='%23fff' fill-opacity='.72'/%3E%3Cpath d='M402 430c66-31 108-87 120-165 53 52 53 132 5 179-34 33-80 36-125-14Z' fill='%23fff' fill-opacity='.45'/%3E%3Ctext x='400' y='514' text-anchor='middle' font-family='Inter,Arial' font-size='34' font-weight='700' fill='%23fff'%3EPlant image pending%3C/text%3E%3C/svg%3E";
 
+const plantImageSources = new Map((window.plantImageSources || []).map((source) => [source.id, source]));
+const additionalPlants = window.additionalPlants.map((plant) => {
+  const foundImageSource = plantImageSources.get(plant.id);
+  const imageSource = ["scientific-name", "common-name"].includes(foundImageSource?.match)
+    || (foundImageSource?.match === "scientific-synonym" && foundImageSource.matchedName && foundImageSource.taxonomicReference)
+    ? foundImageSource
+    : null;
+  return {
+    ...plant,
+    ...(imageSource ? {
+      image: imageSource.url,
+      imageAlt: imageSource.match === "scientific-synonym"
+        ? `Wikimedia Commons photograph indexed under taxonomic synonym ${imageSource.matchedName} for ${plant.name}; confirm identification`
+        : imageSource.match === "scientific-name"
+          ? `Wikimedia Commons photograph of ${plant.name}`
+          : `Wikimedia Commons image indexed under ${plant.name}; species identification unverified`,
+      imageSource
+    } : {}),
+    scientificName: plant.scientific
+  };
+});
+
 const plants = [
   {
     id: "tulsi", name: "Tulsi", localName: "Tulasi", scientific: "Ocimum tenuiflorum", family: "Lamiaceae", region: "South India",
@@ -40,7 +62,8 @@ const plants = [
     id: "vasaka", name: "Vasaka", localName: "Adhatoda", scientific: "Justicia adhatoda", family: "Acanthaceae", region: "South India",
     uses: "A medicinal plant commonly documented in traditional respiratory-focused plant knowledge.", tags: ["Cough", "Respiratory", "Decoction"], symptoms: ["cough", "sore throat", "shortness of breath"],
     image: "assets/plants/Vasaka/Justicia_adhatoda_1.jpg", pdf: "assets/plants/Vasaka/Vasaka.pdf", pageCount: 3
-  }
+  },
+  ...additionalPlants
 ];
 
 const plantGrid = document.querySelector("#plantGrid");
@@ -78,6 +101,42 @@ const detailPreparation = document.querySelector("#detailPreparation");
 const detailSafety = document.querySelector("#detailSafety");
 const qrPanel = document.querySelector("#qrPanel");
 const plantQrImage = document.querySelector("#plantQrImage");
+const analysisForm = document.querySelector("#analysisForm");
+const analysisImage = document.querySelector("#analysisImage");
+const analysisDropzone = document.querySelector("#analysisDropzone");
+const analysisPreview = document.querySelector("#analysisPreview");
+const analysisPreviewImage = document.querySelector("#analysisPreviewImage");
+const analysisFileName = document.querySelector("#analysisFileName");
+const analysisFileMeta = document.querySelector("#analysisFileMeta");
+const clearAnalysisImage = document.querySelector("#clearAnalysisImage");
+const runAnalysis = document.querySelector("#runAnalysis");
+const analysisServiceState = document.querySelector("#analysisServiceState");
+const analysisState = document.querySelector("#analysisState");
+const analysisEmpty = document.querySelector("#analysisEmpty");
+const analysisProgress = document.querySelector("#analysisProgress");
+const analysisResultContent = document.querySelector("#analysisResultContent");
+const analysisResultLabel = document.querySelector("#analysisResultLabel");
+const analysisResultConfidence = document.querySelector("#analysisResultConfidence");
+const analysisResultExplanation = document.querySelector("#analysisResultExplanation");
+const analysisVisibleFeatures = document.querySelector("#analysisVisibleFeatures");
+const analysisDisclaimer = document.querySelector("#analysisDisclaimer");
+const analysisError = document.querySelector("#analysisError");
+const loginForm = document.querySelector("#loginForm");
+const signupForm = document.querySelector("#signupForm");
+const forgotForm = document.querySelector("#forgotForm");
+const authToggle = document.querySelector("#authToggle");
+const authDropdown = document.querySelector("#authDropdown");
+const anonymousAuthDropdownMarkup = authDropdown?.innerHTML || "";
+const opsApiStatus = document.querySelector("#opsApiStatus");
+const opsApiDot = document.querySelector("#opsApiDot");
+const opsDatabaseStatus = document.querySelector("#opsDatabaseStatus");
+const opsAccountStatus = document.querySelector("#opsAccountStatus");
+const opsAnalysisStatus = document.querySelector("#opsAnalysisStatus");
+let selectedAnalysisImage = null;
+let analysisPreviewUrl = null;
+let analysisServiceReady = false;
+let accountServiceReady = false;
+let signedInUser = null;
 
 function initAnimatedBackground() {
   const canvas = document.querySelector("#livingForestCanvas");
@@ -849,7 +908,7 @@ const symptomGuides = {
   },
   fatigue: {
     title: "General wellness guide",
-    intro: "Wellness categories should stay educational and avoid treatment claims.",
+    intro: "Wellness categories are for learning and browsing.",
     hero: plants[5],
     slides: [
       { title: "Ashwagandha", label: "Learning match", image: plants[5].image, points: ["Useful for studying roots and cultivation.", "Often appears in wellness modules.", "Works well for comparing root-based plant records."] },
@@ -860,25 +919,83 @@ const symptomGuides = {
 
 function renderPlants(items = plants) {
   if (!plantGrid) return;
+  const plantResultCount = document.querySelector("#plantResultCount");
+  if (plantResultCount) {
+    plantResultCount.textContent = items.length === plants.length
+      ? `Showing all ${plants.length} plant profiles.`
+      : `Showing ${items.length} of ${plants.length} plant profiles.`;
+  }
   plantGrid.setAttribute("aria-busy", "true");
   plantGrid.innerHTML = items.length ? items.map((plant, index) => `
-    <article class="plant-card" style="--card-index:${index}" data-plant-id="${plant.id}">
-      <img loading="lazy" src="${plant.image || imageFallback}" alt="${plant.name} plant">
+    <article class="plant-card" style="--card-index:${Math.min(index, 10)}" data-plant-id="${plant.id}">
+      <img loading="lazy" src="${plant.image || imageFallback}" alt="${plant.imageAlt || `${plant.name} plant`}">
       <div class="plant-body">
         <span class="badge">${plant.family}</span>
         <h3>${plant.name}</h3>
         <p class="latin">${plant.scientific}</p>
         <p>${plant.uses}</p>
+        ${renderPlantImageAttribution(plant)}
         <div class="tag-row">${plant.tags.map((tag) => `<span>${tag}</span>`).join("")}</div>
         <div class="card-actions">
           <button class="secondary-button quick-view" type="button" data-plant-id="${plant.id}">Quick view</button>
           <button class="primary-button favourite" type="button" data-plant-id="${plant.id}">${isPlantBookmarked(plant.id) ? "Saved" : "Bookmark"}</button>
+          <button class="primary-button view-plant-guide" type="button" data-plant-id="${plant.id}" aria-label="View ${plant.name} guide">View guide</button>
         </div>
       </div>
     </article>
   `).join("") : `<div class="plant-empty">No plant records match these filters. Try a broader search.</div>`;
   attachImageFallbacks(plantGrid);
   requestAnimationFrame(() => plantGrid.setAttribute("aria-busy", "false"));
+}
+
+function renderPlantImageAttribution(plant, isGuide = false) {
+  const presentationStyle = isGuide ? ` style="font-size:.72rem;color:#617669;line-height:1.4;margin:8px 0"` : "";
+  const source = plant.imageSource;
+  if (!source) {
+    return plant.image?.startsWith("data:image/")
+      ? `<p class="plant-image-attribution"${presentationStyle}>Generated botanical illustration · not a field photograph</p>`
+      : "";
+  }
+  const sourceUrl = typeof source.sourceUrl === "string" && source.sourceUrl.startsWith("https://commons.wikimedia.org/")
+    ? source.sourceUrl
+    : "";
+  const licenseUrl = typeof source.licenseUrl === "string" && source.licenseUrl.startsWith("https://creativecommons.org/")
+    ? source.licenseUrl
+    : "";
+  const title = escapeHtml(source.title || `${plant.name} image`);
+  const author = escapeHtml(source.author || "Creator not listed");
+  const license = escapeHtml(source.license || "License details");
+  const titleMarkup = sourceUrl
+    ? `<a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${title}</a>`
+    : title;
+  const licenseMarkup = licenseUrl
+    ? `<a href="${escapeHtml(licenseUrl)}" target="_blank" rel="noopener noreferrer">${license}</a>`
+    : license;
+  const synonymNote = source.match === "scientific-synonym" && source.matchedName && source.taxonomicReference?.startsWith("https://www.gbif.org/species/")
+    ? ` · Indexed as <a href="${escapeHtml(source.taxonomicReference)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.matchedName)}</a> (taxonomic synonym)`
+    : "";
+  return `<p class="plant-image-attribution"${presentationStyle}>Photo: ${titleMarkup} · ${author} · ${licenseMarkup}${synonymNote}</p>`;
+}
+
+const symptomIllustrations = {
+  cough: ["🌬️", "Breathing topic"],
+  cold: ["❄️", "Seasonal topic"],
+  "sore throat": ["🗣️", "Throat topic"],
+  fever: ["🌡️", "Temperature topic"],
+  flu: ["🫧", "Seasonal topic"],
+  fatigue: ["💤", "Energy topic"],
+  "body ache": ["◇", "Comfort topic"],
+  headache: ["🧠", "Head topic"],
+  indigestion: ["◌", "Digestive topic"],
+  nausea: ["↻", "Digestive topic"],
+  "skin irritation": ["✦", "Skin topic"],
+  allergy: ["✧", "Sensitivity topic"],
+  "shortness of breath": ["〰", "Breathing topic"]
+};
+
+function renderSymptomTopic(symptom) {
+  const [icon, label] = symptomIllustrations[symptom] || ["•", "Learning topic"];
+  return `<span class="symptom-topic-icon" aria-hidden="true" style="display:inline-grid;place-items:center;width:30px;height:30px;margin:0 9px 0 0;padding:0;border-radius:50%;color:#176b47;background:#dcedda;font-size:.95rem">${icon}</span>${escapeHtml(symptom)}<small class="symptom-topic-caption">${label}</small>`;
 }
 
 function isPlantBookmarked(plantId) {
@@ -889,9 +1006,9 @@ function setDetailPlant(plant) {
   if (!plant) return;
   selectedExplorePlant = plant;
   detailMainImage.src = plant.image || imageFallback;
-  detailMainImage.alt = `${plant.name} plant`;
+  detailMainImage.alt = plant.imageAlt || `${plant.name} plant`;
   detailThumbOne.src = plant.image || imageFallback;
-  detailThumbOne.alt = `${plant.name} plant detail`;
+  detailThumbOne.alt = plant.imageAlt || `${plant.name} plant detail`;
   detailPlantName.textContent = plant.name;
   detailPlantScientific.textContent = `${plant.scientific} • ${plant.family}`;
   detailPlantDescription.textContent = `${plant.name} is part of the EPICS community plant collection.`;
@@ -953,6 +1070,213 @@ function showToast(message) {
   toast.textContent = message;
   toast.classList.add("show");
   setTimeout(() => toast.classList.remove("show"), 1800);
+}
+
+function formatFileSize(bytes) {
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>'"]/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", "\"": "&quot;"
+  }[character]));
+}
+
+function setAnalysisPanel(state, message = "") {
+  if (!analysisState) return;
+  const panels = [analysisEmpty, analysisProgress, analysisResultContent, analysisError];
+  panels.forEach((panel) => { if (panel) panel.hidden = true; });
+  if (state === "idle") {
+    analysisEmpty.hidden = false;
+    analysisState.textContent = "Ready when a model is connected";
+  }
+  if (state === "loading") {
+    analysisProgress.hidden = false;
+    analysisState.textContent = "Analysis in progress";
+  }
+  if (state === "error") {
+    analysisError.hidden = false;
+    analysisError.textContent = message;
+    analysisState.textContent = "No result returned";
+  }
+  if (state === "result") {
+    analysisResultContent.hidden = false;
+    analysisState.textContent = "Observation returned";
+  }
+}
+
+function updateAnalysisAction() {
+  if (!runAnalysis) return;
+  runAnalysis.disabled = !selectedAnalysisImage || !analysisServiceReady;
+}
+
+function updateOperationsHealth(data) {
+  if (!opsApiStatus) return;
+  const capabilities = data?.capabilities || {};
+  const apiReady = data?.status === "ok";
+  opsApiStatus.textContent = apiReady ? "Online" : "Degraded";
+  opsApiDot?.classList.toggle("is-offline", !apiReady);
+  opsDatabaseStatus.textContent = capabilities.database === "connected" ? "Connected" : capabilities.database === "unavailable" ? "Unavailable" : "Not configured";
+  opsAccountStatus.textContent = capabilities.accounts ? "Enabled" : "Not configured";
+  opsAnalysisStatus.textContent = capabilities.analysis ? "Enabled" : "Not deployed";
+}
+
+function clearSelectedAnalysisImage() {
+  if (analysisPreviewUrl) URL.revokeObjectURL(analysisPreviewUrl);
+  analysisPreviewUrl = null;
+  selectedAnalysisImage = null;
+  if (analysisImage) analysisImage.value = "";
+  analysisPreview?.setAttribute("hidden", "");
+  setAnalysisPanel("idle");
+  updateAnalysisAction();
+}
+
+function selectAnalysisImage(file) {
+  const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+  if (!file || !allowedTypes.has(file.type) || file.size > 10 * 1024 * 1024) {
+    clearSelectedAnalysisImage();
+    setAnalysisPanel("error", "Choose a JPEG, PNG, or WebP image smaller than 10 MB.");
+    return;
+  }
+  if (analysisPreviewUrl) URL.revokeObjectURL(analysisPreviewUrl);
+  selectedAnalysisImage = file;
+  analysisPreviewUrl = URL.createObjectURL(file);
+  analysisPreviewImage.src = analysisPreviewUrl;
+  analysisFileName.textContent = file.name;
+  analysisFileMeta.textContent = `${file.type.replace("image/", "").toUpperCase()} · ${formatFileSize(file.size)}`;
+  analysisPreview.hidden = false;
+  setAnalysisPanel("idle");
+  updateAnalysisAction();
+}
+
+async function checkAnalysisService() {
+  if (!analysisServiceState) return;
+  try {
+    const response = await fetch("/api/health", { headers: { Accept: "application/json" } });
+    const data = await response.json();
+    analysisServiceReady = Boolean(data?.capabilities?.analysis);
+    accountServiceReady = Boolean(data?.capabilities?.accounts);
+    updateOperationsHealth(data);
+    analysisServiceState.textContent = analysisServiceReady
+      ? "Validated model available"
+      : "Validated model not deployed";
+  } catch {
+    analysisServiceReady = false;
+    analysisServiceState.textContent = "Analysis service unavailable";
+    updateOperationsHealth({ status: "degraded", capabilities: { database: "unavailable" } });
+  }
+  updateAnalysisAction();
+}
+
+function renderAccountState() {
+  if (!authToggle || !authDropdown) return;
+  if (!signedInUser) {
+    authToggle.textContent = "👤";
+    authToggle.setAttribute("aria-label", "Account menu");
+    authDropdown.innerHTML = anonymousAuthDropdownMarkup;
+    return;
+  }
+  authToggle.textContent = signedInUser.name.slice(0, 1).toUpperCase();
+  authToggle.setAttribute("aria-label", `${signedInUser.name}'s account menu`);
+  authDropdown.innerHTML = `
+    <div class="auth-dropdown-item auth-profile" role="status"><span class="auth-icon">●</span><span><strong>${escapeHtml(signedInUser.name)}</strong><small>${escapeHtml(signedInUser.role || "User")}</small></span></div>
+    <a class="auth-dropdown-item" href="#community" role="menuitem"><span class="auth-icon">♡</span><span>My collection</span></a>
+    <button class="auth-dropdown-item" id="signOutButton" type="button" role="menuitem"><span class="auth-icon">↗</span><span>Sign out</span></button>`;
+}
+
+async function submitAccountForm(event, endpoint) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  if (!accountServiceReady) {
+    showToast("Account services are not configured on this deployment yet.");
+    return;
+  }
+  const button = form.querySelector("button.primary-button");
+  const originalLabel = button.textContent;
+  button.disabled = true;
+  button.textContent = "Working…";
+  try {
+    const data = Object.fromEntries(new FormData(form));
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(data)
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload?.error?.message || "Account request failed.");
+    signedInUser = payload.user;
+    renderAccountState();
+    form.closest("dialog")?.close();
+    form.reset();
+    showToast(`Welcome, ${signedInUser.name}. Your session is active in this browser tab.`);
+  } catch (error) {
+    showToast(error.message || "Account request failed.");
+  } finally {
+    button.disabled = false;
+    button.textContent = originalLabel;
+  }
+}
+
+function initializeAccountForms() {
+  loginForm?.addEventListener("submit", (event) => submitAccountForm(event, "/api/auth/login"));
+  signupForm?.addEventListener("submit", (event) => submitAccountForm(event, "/api/auth/register"));
+  forgotForm?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!forgotForm.reportValidity()) return;
+    showToast("Password recovery requires a configured email service and is not enabled yet.");
+  });
+  document.addEventListener("click", (event) => {
+    if (event.target.closest("#signOutButton")) {
+      signedInUser = null;
+      renderAccountState();
+      showToast("Signed out of this browser session.");
+    }
+  });
+}
+
+async function submitAnalysis(event) {
+  event.preventDefault();
+  if (!selectedAnalysisImage || !analysisServiceReady) return;
+  runAnalysis.disabled = true;
+  setAnalysisPanel("loading");
+  const formData = new FormData();
+  formData.append("image", selectedAnalysisImage, selectedAnalysisImage.name);
+  try {
+    const response = await fetch("/api/analysis", { method: "POST", body: formData, headers: { Accept: "application/json" } });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload?.error?.message || "The analysis service could not return a result.");
+    const result = payload.result;
+    analysisResultLabel.textContent = result.label;
+    analysisResultConfidence.textContent = `Model confidence: ${Math.round(result.confidence * 100)}%`;
+    analysisResultExplanation.textContent = result.explanation || "The model returned an observation without an additional explanation.";
+    analysisVisibleFeatures.innerHTML = (result.visibleFeatures?.length ? result.visibleFeatures : ["No visible feature notes returned"])
+      .map((feature) => `<span>${escapeHtml(feature)}</span>`).join("");
+    analysisDisclaimer.textContent = `${payload.disclaimer} Model version: ${result.modelVersion}.`;
+    setAnalysisPanel("result");
+  } catch (error) {
+    setAnalysisPanel("error", error.message || "The analysis service could not return a result.");
+  } finally {
+    updateAnalysisAction();
+  }
+}
+
+function initializeAnalysisWorkspace() {
+  if (!analysisForm || !analysisImage) return;
+  analysisImage.addEventListener("change", () => selectAnalysisImage(analysisImage.files?.[0]));
+  clearAnalysisImage?.addEventListener("click", clearSelectedAnalysisImage);
+  analysisForm.addEventListener("submit", submitAnalysis);
+  ["dragenter", "dragover"].forEach((eventName) => analysisDropzone.addEventListener(eventName, (event) => {
+    event.preventDefault();
+    analysisDropzone.classList.add("is-dragging");
+  }));
+  ["dragleave", "drop"].forEach((eventName) => analysisDropzone.addEventListener(eventName, (event) => {
+    event.preventDefault();
+    analysisDropzone.classList.remove("is-dragging");
+  }));
+  analysisDropzone.addEventListener("drop", (event) => selectAnalysisImage(event.dataTransfer?.files?.[0]));
+  checkAnalysisService();
 }
 
 function openExploreWithTerm(term) {
@@ -1075,6 +1399,10 @@ if (regionFilter) {
   [...new Set(plants.map((plant) => plant.region).sort())].forEach((region) => regionFilter.insertAdjacentHTML("beforeend", `<option>${region}</option>`));
 }
 renderPlants();
+const plantCatalogCount = document.querySelector("#plantCatalogCount");
+if (plantCatalogCount) plantCatalogCount.textContent = `${plants.length} plant profiles`;
+const plantMetricCount = document.querySelector("#plantMetricCount");
+if (plantMetricCount) plantMetricCount.textContent = plants.length.toLocaleString();
 
 const searchShell = document.querySelector(".search-shell");
 
@@ -1115,6 +1443,21 @@ document.addEventListener("click", (event) => {
 
   const exploreControl = event.target.closest("[data-explore-term]");
   if (exploreControl) openExploreWithTerm(exploreControl.dataset.exploreTerm || "");
+
+  const gardenPlantId = event.target.closest("[data-garden-plant]")?.dataset.gardenPlant;
+  if (gardenPlantId) {
+    const gardenPlant = plants.find((plant) => plant.id === gardenPlantId);
+    showPlantDetails(gardenPlant, false);
+  }
+
+  if (event.target.id === "openGardenButton") {
+    document.querySelector(".garden-map")?.focus();
+    showToast("Choose a garden marker to open its plant profile.");
+  }
+
+  if (event.target.id === "googleSignInButton") {
+    showToast("Google sign-in requires an OAuth client configuration and is not enabled yet.");
+  }
 
   if (event.target.matches(".favourite")) {
     if (clickedPlant) {
@@ -1205,6 +1548,12 @@ document.addEventListener("click", (event) => {
     showPlantDetails(clickedPlant, false);
   }
 
+  const plantGuideButton = event.target.closest(".view-plant-guide");
+  if (plantGuideButton?.closest("#plantGrid") && clickedPlant) {
+    guideLastTrigger = plantGuideButton;
+    openPlantGuide(plantMappings.find((plant) => plant.id === clickedPlant.id));
+  }
+
   if (event.target.id === "quickViewButton") {
     showPlantDetails(selectedExplorePlant, true);
   }
@@ -1254,9 +1603,7 @@ if (moreToggle && moreMenu) {
 }
 
 /* ── Auth dropdown ── */
-const authToggle = document.querySelector("#authToggle");
 const authMenu = document.querySelector("#authMenu");
-const authDropdown = document.querySelector("#authDropdown");
 if (authToggle && authDropdown) {
   authToggle.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -1360,7 +1707,8 @@ const plantMappings = [
     ageGroups: ["adult", "elderly"], genders: ["female", "male", "other"], preparationMethods: ["Infusion", "Decoction"],
     description: "A medicinal plant commonly documented in traditional South Asian plant knowledge.",
     image: "assets/plants/Vasaka/Justicia_adhatoda_1.jpg", pdf: "assets/plants/Vasaka/Vasaka.pdf", pageCount: 3
-  }
+  },
+  ...additionalPlants
 ];
 
 const symptomResults = document.querySelector("#symptomResults");
@@ -1383,15 +1731,24 @@ function getSelectedSymptoms() {
   return [...new Set([...document.querySelectorAll("#symptoms input[data-symptom]:checked")].map((input) => input.dataset.symptom))];
 }
 
-function calculateSymptomRelevance(plant, selected) {
-  return selected.filter((symptom) => plant.symptoms.includes(symptom)).length;
+function getAgeLearningLens(age) {
+  const ageBand = age <= 12 ? "child" : age <= 17 ? "teen" : age < 65 ? "adult" : "older";
+  return window.plantThemeByAge[ageBand];
 }
 
-function getPlantsForSymptoms(selected) {
+function calculateSymptomRelevance(plant, selected, learningLens) {
+  return {
+    symptomMatches: selected.filter((symptom) => plant.symptoms.includes(symptom)).length,
+    profileMatch: plant.learningLens === learningLens
+  };
+}
+
+function getPlantsForSymptoms(selected, age = Number(document.querySelector("#ageRange")?.value || 28)) {
+  const learningLens = getAgeLearningLens(age);
   return plantMappings
-    .map((plant) => ({ ...plant, relevance: calculateSymptomRelevance(plant, selected) }))
-    .filter((plant) => plant.relevance > 0)
-    .sort((a, b) => b.relevance - a.relevance || a.name.localeCompare(b.name));
+    .map((plant) => ({ ...plant, ...calculateSymptomRelevance(plant, selected, learningLens) }))
+    .filter((plant) => plant.symptomMatches > 0)
+    .sort((a, b) => b.symptomMatches - a.symptomMatches || Number(b.profileMatch) - Number(a.profileMatch) || a.name.localeCompare(b.name));
 }
 
 function renderPlantResults(plantsForSymptoms, selected) {
@@ -1402,21 +1759,24 @@ function renderPlantResults(plantsForSymptoms, selected) {
     return;
   }
   symptomResults.setAttribute("aria-busy", "true");
-  symptomResult.textContent = `${plantsForSymptoms.length ? "Showing traditional plant references ranked by matching symptoms." : "No guide matches these symptoms yet. Try another selected symptom."} Profile details are not used for matching.`;
+  symptomResult.textContent = plantsForSymptoms.length
+    ? "Plant profiles are ranked by matching topics. Age adjusts the learning theme."
+    : "No guide matches these topics yet. Try another selection.";
   symptomResults.innerHTML = plantsForSymptoms.length ? plantsForSymptoms.map((plant, index) => {
     const matches = selected.filter((symptom) => plant.symptoms.includes(symptom));
     return `<article class="symptom-result-card" style="--card-index:${index}">
-      <img loading="lazy" src="${plant.image || imageFallback}" alt="${plant.image ? `${plant.name} plant` : "Plant image unavailable"}">
+      <img loading="lazy" src="${plant.image || imageFallback}" alt="${plant.imageAlt || (plant.image ? `${plant.name} plant` : "Plant image unavailable")}">
       <div class="symptom-result-card__body">
-        <div><span class="badge">${plant.relevance} matching symptom${plant.relevance === 1 ? "" : "s"}</span><h3>${plant.name}</h3><p class="latin">${plant.scientificName}</p></div>
-        <div><h4>Matching symptoms</h4><ul class="symptom-match-list">${matches.map((symptom) => `<li>${symptom}</li>`).join("")}</ul></div>
+        <div><span class="badge">${plant.symptomMatches} matching symptom${plant.symptomMatches === 1 ? "" : "s"}</span>${plant.profileMatch ? `<span class="badge">Age-focused learning theme</span>` : ""}<h3>${plant.name}</h3><p class="latin">${plant.scientificName}</p></div>
+        <div><h4>Matching symptoms</h4><ul class="symptom-match-list">${matches.map((symptom) => `<li>${renderSymptomTopic(symptom)}</li>`).join("")}</ul></div>
+        ${renderPlantImageAttribution(plant)}
         <p>${plant.description}</p>
         <div><h4>${plant.evidenceLevel}</h4><p>${plant.traditionalUses[0]}</p></div>
-        <ul class="safety-list">${plant.safetyInformation.map((item) => `<li>${item}</li>`).join("")}</ul>
+        ${plant.pdf ? `<ul class="safety-list">${plant.safetyInformation.map((item) => `<li>${item}</li>`).join("")}</ul>` : ""}
         <button class="primary-button view-plant-guide" type="button" data-plant-id="${plant.id}" aria-label="View ${plant.name} guide">View Guide</button>
       </div>
     </article>`;
-  }).join("") : `<div class="symptom-empty">No traditional plant guide is currently mapped to this selection.</div>`;
+  }).join("") : `<div class="symptom-empty">No plant profile is currently mapped to this selection.</div>`;
   attachImageFallbacks(symptomResults);
   requestAnimationFrame(() => symptomResults.setAttribute("aria-busy", "false"));
 }
@@ -1433,6 +1793,126 @@ function updatePdfControls() {
   document.querySelector("#nextPdfPage").disabled = activePdfPage >= pageCount;
 }
 
+function buildPlantGuideDocument(guide, slideNumber) {
+  const escape = escapeHtml;
+  const totalSlides = guide.pageCount;
+  const photo = `<figure class="photo-card"><img src="${escape(guide.image)}" alt="${escape(guide.imageAlt)}"><figcaption>${renderPlantImageAttribution(guide, true)}</figcaption></figure>`;
+  const facts = [
+    ["Local name", guide.localName],
+    ["Plant family", guide.family],
+    ["Recorded region", guide.region],
+    ["Recorded habitat", guide.habitat],
+    ["Documented plant part", guide.plantPart]
+  ].map(([label, value]) => `<article><span>${escape(label)}</span><strong>${escape(value)}</strong></article>`).join("");
+  const topicCards = guide.symptoms.map((symptom) => {
+    const [icon, label] = symptomIllustrations[symptom] || ["•", "Learning topic"];
+    return `<article class="topic-card"><span class="topic-icon" aria-hidden="true">${escape(icon)}</span><div><strong>${escape(symptom)}</strong><small>${escape(label)}</small></div></article>`;
+  }).join("");
+  const tags = guide.tags.map((tag) => `<span>${escape(tag)}</span>`).join("");
+  const safetyNotes = guide.safetyInformation.map((note) => `<li>${escape(note)}</li>`).join("");
+  const makeSlide = (number, title, content) => `
+    <main class="slide" aria-label="Slide ${number} of ${totalSlides}">
+      <header class="slide-heading">
+        <div><p class="eyebrow">EPICS · PLANT GUIDE · ${String(number).padStart(2, "0")} / ${totalSlides}</p><h1>${title}</h1></div>
+        <span class="slide-number">${String(number).padStart(2, "0")}</span>
+      </header>
+      ${content}
+      <footer class="slide-footer"><span>${escape(guide.name)} · Educational profile</span><span>${number} / ${totalSlides}</span></footer>
+    </main>`;
+  const slides = [
+    makeSlide(1, escape(guide.name), `
+      <div class="split-layout">
+        ${photo}
+        <section class="slide-copy">
+          <p class="scientific-name">${escape(guide.scientific)} · ${escape(guide.family)}</p>
+          <p class="lead">${escape(guide.description)}</p>
+          <div class="facts">${facts}</div>
+          <div class="notice"><strong>Learning profile</strong><p>${escape(guide.uses)}</p></div>
+        </section>
+      </div>`),
+    makeSlide(2, "Habitat & field notes", `
+      <div class="split-layout">
+        <section class="slide-copy">
+          <p class="lead">Recorded profile details for studying this plant in context.</p>
+          <div class="facts">${facts}<article><span>Learning focus</span><strong>${escape(guide.learningLens || "Community plant knowledge")}</strong></article></div>
+          <div class="tag-list">${tags}</div>
+        </section>
+        ${photo}
+      </div>
+      <p class="note">Compare this photo with a trusted botanical reference.</p>`),
+    makeSlide(3, "Symptom-topic map", `
+      <div class="topic-layout">
+        ${photo}
+        <section class="slide-copy">
+          <p class="lead">All symptom tags recorded for this profile are listed below as browsing topics.</p>
+          <div class="topic-grid">${topicCards}</div>
+          <div class="notice"><strong>Educational topics only</strong><p>These tags are for browsing, not diagnosis or treatment advice.</p></div>
+        </section>
+      </div>`),
+    makeSlide(4, "Photo & source notes", `
+      <div class="split-layout">
+        ${photo}
+        <section class="slide-copy">
+          <h2>Use the image responsibly</h2>
+          <p class="lead">This attributed photograph is a visual learning aid for the plant profile. Lighting, season, growth stage, and camera angle can change what is visible.</p>
+          <ul class="plain-list">
+            <li>Check the scientific name alongside the image.</li>
+            <li>Compare multiple features with a trusted botanical reference.</li>
+            <li>Verify identification with a trusted botanical reference.</li>
+          </ul>
+          <div class="tag-list">${tags}</div>
+        </section>
+      </div>`),
+    makeSlide(5, "Safety & scope", `
+      <div class="split-layout">
+        <section class="slide-copy">
+          <div class="facts"><article><span>Evidence label</span><strong>${escape(guide.evidenceLevel)}</strong></article><article><span>Learning focus</span><strong>${escape(guide.learningLens || "Community plant knowledge")}</strong></article></div>
+          <ul class="plain-list safety-list">${safetyNotes}</ul>
+        </section>
+        ${photo}
+      </div>`)
+  ];
+  const slideContent = slides[slideNumber - 1];
+  if (!slideContent) throw new RangeError(`Invalid plant guide slide: ${slideNumber}`);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(guide.name)} · Plant guide</title><style>
+    *{box-sizing:border-box}
+    body{margin:0;padding:24px;color:#173c2b;background:radial-gradient(circle at 90% 5%,#dcedda,transparent 35%),#f5f8f2;font:15px/1.6 system-ui,sans-serif}
+    .slide{display:flex;flex-direction:column;gap:18px;max-width:820px;min-height:440px;margin:auto;padding:clamp(20px,4vw,36px);border:1px solid #d8e6d9;border-radius:22px;background:#fff;box-shadow:0 16px 42px #204a2b18}
+    .slide-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
+    .slide-heading h1{margin:3px 0 0;color:#176b47;font-size:clamp(1.7rem,4vw,2.4rem);line-height:1.1}
+    .eyebrow{margin:0;color:#43815a;font-size:.72rem;font-weight:800;letter-spacing:.13em;text-transform:uppercase}
+    .slide-number{display:grid;flex:0 0 43px;place-items:center;width:43px;height:43px;border-radius:14px;color:#176b47;background:#e8f4e8;font-weight:800}
+    .split-layout,.topic-layout{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:22px;align-items:start}
+    .topic-layout{grid-template-columns:minmax(160px,.65fr) minmax(0,1.35fr)}
+    .photo-card{min-width:0;margin:0;overflow:hidden;border:1px solid #dce8dc;border-radius:16px;background:#f2f7f1}
+    .photo-card img{display:block;width:100%;height:240px;object-fit:cover}
+    .photo-card figcaption{padding:9px 12px}
+    .photo-card .plant-image-attribution{margin:0!important;color:#617669!important;font-size:.72rem!important;line-height:1.45!important}
+    .photo-card a{color:#176b47}
+    .slide-copy{min-width:0}
+    .scientific-name{margin:0 0 12px;color:#617669;font-style:italic}
+    .lead{margin:0 0 16px;color:#405c4b;font-size:1rem}
+    .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:16px 0}
+    .facts article{display:grid;gap:4px;padding:12px;border:1px solid #e0eadf;border-radius:13px;background:#f2f7f1}
+    .facts span{color:#63776a;font-size:.7rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+    .facts strong{color:#244d35;font-size:.9rem}
+    .notice{margin-top:14px;padding:14px;border-left:4px solid #579968;border-radius:8px;background:#f2f7ef}
+    .notice p{margin:5px 0 0;color:#52675a}
+    .topic-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:9px;margin:12px 0}
+    .topic-card{display:flex;align-items:center;gap:10px;padding:11px;border:1px solid #dce8dc;border-radius:13px;background:linear-gradient(145deg,#f7faf6,#eaf3e9)}
+    .topic-icon{display:grid;flex:0 0 38px;place-items:center;width:38px;height:38px;border-radius:12px;background:#dcedda;font-size:1.25rem}
+    .topic-card strong,.topic-card small{display:block}
+    .topic-card strong{color:#244d35}
+    .topic-card small{color:#63776a;font-size:.75rem}
+    .tag-list{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+    .tag-list span{padding:6px 10px;border-radius:999px;color:#176b47;background:#e8f4e8;font-size:.78rem;font-weight:700}
+    .plain-list{display:grid;gap:8px;margin:12px 0;padding-left:20px;color:#405c4b}
+    .note{margin:0;color:#617669;font-size:.86rem}
+    .slide-footer{display:flex;justify-content:space-between;gap:12px;margin-top:auto;padding-top:12px;border-top:1px solid #e5eee4;color:#718174;font-size:.75rem}
+    @media(max-width:600px){body{padding:10px}.slide{min-height:0;padding:18px}.split-layout,.topic-layout{grid-template-columns:1fr}.photo-card img{height:210px}.facts{gap:7px}.facts article{padding:10px}.slide-footer{font-size:.68rem}}
+    </style></head><body>${slideContent}</body></html>`;
+}
+
 async function loadPdfPage(direction = "next") {
   if (!activeGuidePlant) return;
   const requestId = ++guideRequestId;
@@ -1442,6 +1922,19 @@ async function loadPdfPage(direction = "next") {
   guideLoading.hidden = false;
   guideError.hidden = true;
   try {
+    if (!activeGuidePlant.pdf) {
+      const guide = activeGuidePlant;
+      const slide = activePdfPage;
+      guideFrame.removeAttribute("src");
+      guideFrame.srcdoc = buildPlantGuideDocument(guide, slide);
+      updatePdfControls();
+      guideLoading.hidden = true;
+      guideViewer.classList.remove("is-loading");
+      guideViewer.classList.add("is-ready");
+      setTimeout(() => guideViewer.classList.remove("guide-page-transition", "page-previous"), 300);
+      return;
+    }
+    guideFrame.removeAttribute("srcdoc");
     const guideUrl = encodeURI(activeGuidePlant.pdf);
     // Verify the local static asset first. The iframe itself has unreliable PDF
     // load/error events, so it never controls the application's error state.
@@ -1471,7 +1964,7 @@ async function loadPdfPage(direction = "next") {
 }
 
 function openPlantGuide(plant) {
-  if (!plant?.pdf || !plantGuideModal) return;
+  if (!plant || !plantGuideModal) return;
   activeGuidePlant = plant;
   activePdfPage = 1;
   guideTitle.textContent = `${plant.name} guide`;
@@ -1505,6 +1998,8 @@ function changePdfPage(direction) {
 }
 
 document.querySelectorAll("#symptoms input[data-symptom]").forEach((input) => input.addEventListener("change", updateSymptomResults));
+document.querySelector("#ageRange")?.addEventListener("input", updateSymptomResults);
+document.querySelectorAll("#symptoms input[name='sex']").forEach((input) => input.addEventListener("change", updateSymptomResults));
 document.querySelector("#symptomSearchButton").addEventListener("click", () => {
   const term = symptomSearch.value.trim().toLowerCase();
   const checkbox = [...document.querySelectorAll("#symptoms input[data-symptom]")].find((input) => input.dataset.symptom === term);
@@ -1533,12 +2028,6 @@ guideViewer.addEventListener("touchend", (event) => {
 }, { passive: true });
 plantGuideModal.addEventListener("cancel", (event) => { event.preventDefault(); closePlantGuide(); });
 plantGuideModal.addEventListener("click", (event) => { if (event.target === plantGuideModal) closePlantGuide(); });
-document.querySelectorAll("form[data-static-form]").forEach((form) => form.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const action = form.dataset.staticForm;
-  form.closest("dialog")?.close();
-  showToast(`${action.charAt(0).toUpperCase() + action.slice(1)} needs the connected backend before it can be completed.`);
-}));
 window.addEventListener("keydown", (event) => {
   if (!plantGuideModal?.open) return;
   if (event.key === "Escape") { event.preventDefault(); closePlantGuide(); }
@@ -1547,6 +2036,9 @@ window.addEventListener("keydown", (event) => {
 });
 updateSymptomResults();
 setDetailPlant(selectedExplorePlant);
+initializeAnalysisWorkspace();
+initializeAccountForms();
+renderAccountState();
 
 const observer = new IntersectionObserver((entries) => {
   entries.forEach((entry) => {

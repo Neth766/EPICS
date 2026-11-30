@@ -266,6 +266,7 @@
     </a>
     <nav class="desktop-nav" aria-label="Primary navigation">
       <a href="#explore">Explore</a>
+      <a href="#analysis">Analyze</a>
       <a href="#symptoms">Symptoms</a>
       <a href="#garden">Garden</a>
       <a href="#learn">Learn</a>
@@ -307,6 +308,7 @@
 
   <aside class="mobile-menu" id="mobileMenu" aria-label="Mobile navigation">
     <a href="#explore">Explore plants</a>
+    <a href="#analysis">Image analysis</a>
     <a href="#symptoms">Symptom explorer</a>
     <a href="#garden">Interactive garden</a>
     <a href="#community">Contribute</a>
@@ -358,7 +360,7 @@
     </section>
 
     <section class="metric-strip reveal page active" data-page="home" aria-label="Platform highlights">
-      <article><strong>1,248</strong><span>Plant profiles</span></article>
+      <article><strong id="plantMetricCount">120</strong><span>Plant profiles</span></article>
       <article><strong>18</strong><span>Indian languages ready</span></article>
       <article><strong>427</strong><span>Community observations</span></article>
       <article><strong>96%</strong><span>Verified references</span></article>
@@ -418,8 +420,9 @@
       <section class="content-panel reveal delay-1">
         <div class="panel-header">
           <div>
-            <div class="section-kicker">Search Results</div>
-            <h2>Traditionally used plants</h2>
+            <div class="section-kicker">Plant gallery · <span id="plantCatalogCount">120 plant profiles</span></div>
+            <h2>Explore all plants</h2>
+            <p class="catalog-intro">Browse the collection, open a quick profile, or view the full guide for any plant. <span id="plantResultCount" aria-live="polite">Showing all 120 plant profiles.</span></p>
           </div>
           <div class="panel-actions">
             <button class="secondary-button" id="compareButton">Compare saved</button>
@@ -494,7 +497,7 @@
 
     <section class="symptom-section reveal page" id="symptoms" data-page="symptoms">
       <div class="section-kicker">Symptom Explorer</div>
-      <h2>Select symptoms to explore traditional plant references</h2>
+      <h2>Select symptoms to explore plant-learning topics</h2>
       <div class="symptom-search-card">
         <label for="symptomSearch">Type a symptom
           <input id="symptomSearch" type="search">
@@ -519,7 +522,7 @@
             <label><input type="checkbox" data-symptom="shortness of breath"> Shortness of breath</label>
             <label><input type="checkbox" data-symptom="nausea"> Nausea</label>
           </div>
-          <div class="panel-note">Profile details are retained for future personalization. They do not affect the plant references shown here.</div>
+          <div class="panel-note">Age adjusts the learning theme; gender does not affect these results.</div>
         </aside>
         <aside class="symptom-conditions">
           <div class="panel-heading">Common conditions</div>
@@ -539,12 +542,55 @@
       <div class="recommendation" id="symptomResult" role="status">Choose one or more symptoms to see educational plant references.</div>
       <aside class="evidence-banner" aria-label="Educational use notice">
         <span aria-hidden="true">◈</span>
-        <div><strong>Educational plant knowledge, not a diagnosis.</strong><p>Results are ranked by documented traditional symptom associations. They do not confirm a condition, establish clinical effectiveness, or replace qualified medical advice.</p></div>
+        <div><strong>Preliminary symptom topics</strong><p>For browsing only—not a diagnosis or treatment recommendation.</p></div>
       </aside>
       <div class="symptom-results" id="symptomResults" aria-live="polite"></div>
     </section>
 
-    <dialog class="plant-guide-modal" id="plantGuideModal" aria-label="Plant guide PDF">
+    <section class="analysis-section page" id="analysis" data-page="analysis" aria-labelledby="analysisTitle">
+      <div class="analysis-intro reveal">
+        <div class="section-kicker">Image intelligence</div>
+        <h2 id="analysisTitle">Start with a clear plant image</h2>
+        <p>Image review reports visible features and uncertainty; it cannot diagnose a disease.</p>
+      </div>
+      <div class="analysis-layout">
+        <form class="analysis-workspace reveal" id="analysisForm" novalidate>
+          <label class="analysis-dropzone" id="analysisDropzone" for="analysisImage">
+            <input id="analysisImage" name="image" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+            <span class="analysis-dropzone__icon" aria-hidden="true">⌁</span>
+            <strong>Drop a plant image here</strong>
+            <span>or choose a JPEG, PNG, or WebP up to 10 MB</span>
+            <span class="secondary-button" aria-hidden="true">Choose image</span>
+          </label>
+          <div class="analysis-preview" id="analysisPreview" hidden>
+            <img id="analysisPreviewImage" alt="Selected plant image preview">
+            <div><strong id="analysisFileName"></strong><span id="analysisFileMeta"></span></div>
+            <button class="icon-button" id="clearAnalysisImage" type="button" aria-label="Remove selected image">×</button>
+          </div>
+          <div class="analysis-actions">
+            <button class="primary-button" id="runAnalysis" type="submit" disabled>Run image analysis</button>
+            <span id="analysisServiceState" role="status">Checking analysis service…</span>
+          </div>
+          <p class="analysis-privacy">Images are checked in your browser first. No image is retained by the platform when the analysis service is unavailable.</p>
+        </form>
+        <aside class="analysis-result reveal delay-1" aria-live="polite" aria-atomic="true">
+          <div class="analysis-result__header"><span class="section-kicker">Analysis output</span><span class="analysis-state" id="analysisState">Ready when a model is connected</span></div>
+          <div class="analysis-empty" id="analysisEmpty"><span aria-hidden="true">◌</span><h3>Image-based observations, explained</h3><p>Your result includes the model version, confidence, visible features, and uncertainty guidance.</p></div>
+          <div class="analysis-progress" id="analysisProgress" hidden><span class="guide-spinner" aria-hidden="true"></span><strong>Analysing image quality and visible features…</strong><p>Results are returned only by a configured, validated model.</p></div>
+          <article class="analysis-result__content" id="analysisResultContent" hidden>
+            <span class="badge">Image-based observation</span>
+            <h3 id="analysisResultLabel"></h3>
+            <p class="analysis-confidence" id="analysisResultConfidence"></p>
+            <p id="analysisResultExplanation"></p>
+            <div class="analysis-features" id="analysisVisibleFeatures"></div>
+            <p class="analysis-disclaimer" id="analysisDisclaimer"></p>
+          </article>
+          <div class="analysis-error" id="analysisError" hidden role="alert"></div>
+        </aside>
+      </div>
+    </section>
+
+    <dialog class="plant-guide-modal" id="plantGuideModal" aria-label="Plant guide presentation">
       <div class="guide-modal-shell">
         <div class="guide-modal-header">
           <div><span class="section-kicker">Educational plant guide</span><h2 id="guideTitle">Plant guide</h2></div>
@@ -552,7 +598,7 @@
         </div>
         <div class="guide-viewer" id="guideViewer">
           <div class="guide-loading" id="guideLoading"><span class="guide-spinner" aria-hidden="true"></span><span>Loading guide…</span></div>
-          <iframe id="plantGuideFrame" title="Plant guide PDF" loading="lazy"></iframe>
+          <iframe id="plantGuideFrame" title="Plant guide slides or PDF" loading="lazy"></iframe>
           <div class="guide-error" id="guideError" hidden role="alert">This plant guide could not be loaded. Please try again.</div>
         </div>
         <div class="guide-navigation">
@@ -564,10 +610,10 @@
     </dialog>
 
     <section class="split-section page" id="garden" data-page="garden">
-      <div class="garden-map reveal">
-        <button class="marker marker-a" aria-label="Tulsi garden marker"></button>
-        <button class="marker marker-b" aria-label="Aloe marker"></button>
-        <button class="marker marker-c" aria-label="Neem marker"></button>
+      <div class="garden-map reveal" tabindex="-1">
+        <button class="marker marker-a" data-garden-plant="tulsi" aria-label="Open Tulsi garden profile"></button>
+        <button class="marker marker-b" data-garden-plant="vasaka" aria-label="Open Vasaka garden profile"></button>
+        <button class="marker marker-c" data-garden-plant="guduchi-giloy" aria-label="Open Guduchi garden profile"></button>
       </div>
       <div class="reveal delay-1">
         <div class="section-kicker">Interactive Garden</div>
@@ -579,7 +625,7 @@
             <option>Community nursery</option>
             <option>School biodiversity patch</option>
           </select>
-          <button class="primary-button">Open garden</button>
+          <button class="primary-button" id="openGardenButton" type="button">Explore markers</button>
         </div>
       </div>
     </section>
@@ -617,8 +663,8 @@
     <section class="analytics reveal page" id="admin" data-page="admin">
       <div class="panel-header">
         <div>
-          <div class="section-kicker">Admin & Analytics</div>
-          <h2>Manage plants, users, approvals, and system health</h2>
+          <div class="section-kicker">Platform operations</div>
+          <h2>System capability and governance readiness</h2>
         </div>
         <select>
           <option>Last 30 days</option>
@@ -627,10 +673,10 @@
         </select>
       </div>
       <div class="analytics-grid">
-        <article><strong>82k</strong><span>Plant views</span><div class="bar-chart"><i></i><i></i><i></i><i></i></div></article>
-        <article><strong>3,420</strong><span>Searches</span><div class="line-chart"></div></article>
-        <article><strong>136</strong><span>Pending submissions</span><button class="secondary-button">Review queue</button></article>
-        <article><strong>99.9%</strong><span>System health</span><div class="status-dot"></div></article>
+        <article><strong id="opsApiStatus">Checking</strong><span>API service</span><div class="status-dot" id="opsApiDot"></div></article>
+        <article><strong id="opsDatabaseStatus">Checking</strong><span>Database connection</span><p class="admin-note">Required before accounts and review workflows can be enabled.</p></article>
+        <article><strong id="opsAccountStatus">Checking</strong><span>Account service</span><p class="admin-note">Uses secure database-backed credentials when configured.</p></article>
+        <article><strong id="opsAnalysisStatus">Checking</strong><span>Validated analysis model</span><p class="admin-note">Results remain unavailable until a validated model is deployed.</p></article>
       </div>
       <div class="database-map">
         <article><span>Plants</span><strong>Images • Categories • Symptoms</strong></article>
@@ -668,24 +714,24 @@
   </footer>
 
   <dialog class="modal" id="loginModal">
-    <form method="dialog" data-static-form="sign in">
+    <form method="dialog" id="loginForm" data-static-form="sign in">
       <button class="close" aria-label="Close">×</button>
       <h2>Sign in</h2>
-      <label>Email<input type="email" autocomplete="email" required placeholder="you@example.com"></label>
-      <label>Password<input type="password" autocomplete="current-password" required placeholder="••••••••"></label>
+      <label>Email<input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required placeholder="••••••••"></label>
       <div class="form-row"><label class="check"><input type="checkbox"> Remember me</label><a href="#" data-open-modal="forgotModal">Forgot password?</a></div>
       <button class="primary-button full">Sign in</button>
-      <button class="secondary-button full" type="button">Continue with Google</button>
+      <button class="secondary-button full" id="googleSignInButton" type="button">Continue with Google</button>
     </form>
   </dialog>
 
   <dialog class="modal" id="signupModal">
-    <form method="dialog" data-static-form="account creation">
+    <form method="dialog" id="signupForm" data-static-form="account creation">
       <button class="close" aria-label="Close">×</button>
       <h2>Create account</h2>
-      <label>Name<input type="text" autocomplete="name" required placeholder="Full name"></label>
-      <label>Email<input type="email" autocomplete="email" required placeholder="you@example.com"></label>
-      <label>Password<input type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters"></label>
+      <label>Name<input name="fullName" type="text" autocomplete="name" required placeholder="Full name"></label>
+      <label>Email<input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>
+      <label>Password<input name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters"></label>
       <label>Role<select><option>Student</option><option>Researcher</option><option>Community contributor</option><option>Admin</option></select></label>
       <label>Language<select><option>English</option><option>Hindi</option><option>Tamil</option></select></label>
       <label class="check"><input type="checkbox" required> I agree to the Terms and Privacy Policy</label>
@@ -694,10 +740,10 @@
   </dialog>
 
   <dialog class="modal" id="forgotModal">
-    <form method="dialog" data-static-form="password reset">
+    <form method="dialog" id="forgotForm" data-static-form="password reset">
       <button class="close" aria-label="Close">×</button>
       <h2>Reset password</h2>
-      <label>Email<input type="email" autocomplete="email" required placeholder="you@example.com"></label>
+      <label>Email<input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>
       <label>OTP<input type="text" inputmode="numeric" pattern="[0-9]{6}" required placeholder="6 digit code"></label>
       <label>New password<input type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters"></label>
       <button class="primary-button full">Confirm reset</button>
@@ -717,6 +763,8 @@
   </dialog>
 
   <div class="toast" id="toast">Saved to favourites</div>
+  <script src="plant-image-sources.js"></script>
+  <script src="plant-catalog.js"></script>
   <script src="script.js"></script>
 </body>
 </html>
