@@ -13,7 +13,7 @@ const additionalPlants = window.additionalPlants.map((plant) => {
       image: imageSource.url,
       imageAlt: imageSource.match === "scientific-synonym"
         ? `Wikimedia Commons photograph indexed under taxonomic synonym ${imageSource.matchedName} for ${plant.name}; confirm identification`
-        : imageSource.match === "scientific-name"
+        : imageSource.match === "scientific-name" || imageSource.verifiedScientificName === plant.scientific
           ? `Wikimedia Commons photograph of ${plant.name}`
           : `Wikimedia Commons image indexed under ${plant.name}; species identification unverified`,
       imageSource

@@ -44,6 +44,10 @@ test("adds an attributed Wikimedia photo for every added plant profile", () => {
     const scientificName = normalize(plant.scientific).split(" ").slice(0, 2);
     const commonNames = [plant.name, plant.localName].map(normalize).filter(Boolean).map((name) => name.split(" "));
     const synonymName = source.match === "scientific-synonym" ? normalize(source.matchedName).split(" ") : [];
+    const verifiedScientificName = source.verifiedScientificName
+      ? normalize(source.verifiedScientificName)
+      : "";
+    if (verifiedScientificName) assert.equal(verifiedScientificName, normalize(plant.scientific));
     if (source.match === "scientific-synonym") {
       assert.match(source.taxonomicReference, /^https:\/\/www\.gbif\.org\/species\/\d+$/);
       assert.ok(synonymName.length >= 2 && synonymName.every((term) => title.includes(term)));
@@ -51,8 +55,23 @@ test("adds an attributed Wikimedia photo for every added plant profile", () => {
     assert.ok(
       scientificName.every((term) => title.includes(term))
         || commonNames.some((terms) => terms.every((term) => title.includes(term)))
-        || synonymName.length >= 2 && synonymName.every((term) => title.includes(term)),
+        || synonymName.length >= 2 && synonymName.every((term) => title.includes(term))
+        || verifiedScientificName === normalize(plant.scientific),
       `The image title does not clearly identify ${plant.name}: ${source.title}`
     );
+  }
+});
+
+test("avoids known unrelated Commons search results in plant cards", () => {
+  const sources = new Map(window.plantImageSources.map((source) => [source.id, source]));
+  const wrongMatches = new Map([
+    ["juhi", /chawla/i],
+    ["ber", /amazona|parrot|cota/i],
+    ["rose", /coin|gulab singh/i],
+    ["lotus", /kaloula|frog/i],
+    ["lemon-basil", /liangmian|food/i]
+  ]);
+  for (const [id, pattern] of wrongMatches) {
+    assert.doesNotMatch(sources.get(id).title, pattern, `${id} must use a plant image`);
   }
 });
